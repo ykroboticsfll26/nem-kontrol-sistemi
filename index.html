@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>Nem Kontrol Sistemi - Terminal Paneli</title>
+
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+  <style>
+    body { font-family: 'Segoe UI', Arial; padding: 20px; background: #f0f2f5; color: #333; }
+    .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+    h2 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+    select { width: 100%; padding: 10px; margin: 15px 0; border-radius: 5px; border: 1px solid #ddd; font-size: 16px; }
+    
+    /* Serial Monitor Görünümü */
+    #serial-monitor {
+      background: #1e1e1e;
+      color: #00ff00;
+      padding: 15px;
+      border-radius: 8px;
+      height: 200px;
+      overflow-y: auto;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 13px;
+      margin-top: 20px;
+      border: 3px solid #333;
+    }
+    .log-entry { margin-bottom: 5px; border-left: 2px solid #444; padding-left: 8px; }
+    .status-box { background: #e8f4fd; padding: 10px; border-radius: 8px; margin-top: 10px; }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+  <h2>🌿 Nem Kontrol Sistemi</h2>
+  
+  <div class="status-box">
+    <h3 id="nem">Nem: -- %</h3>
+    <h4 id="aralik" style="color:#555;">Madde seçiniz...</h4>
+  </div>
+
+  <select id="madde">
+    <option value="">Madde seçin</option>
+    <option value="Metal">Metal</option>
+    <option value="Bronz">Bronz / Bakır</option>
+    <option value="Seramik">Seramik / Çömlek</option>
+    <option value="Cam">Cam</option>
+    <option value="Ahşap">Ahşap / Kemik</option>
+    <option value="Tas">Taş</option>
+  </select>
+
+  <h3 id="sonuc" style="color: #e67e22;"></h3>
+
+  <p><strong>Sistem Logları (Serial Monitor):</strong></p>
+  <div id="serial-monitor">
+    <div class="log-entry">> Sistem başlatıldı...</div>
+    <div class="log-entry">> WiFi Bağlandı: ✅</div>
+  </div>
+</div>
+
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyDB0fVUd2srHgU8kNX7V9jT7xM8mLoQiKM",
+    authDomain: "arciva-59de8.firebaseapp.com",
+    databaseURL: "https://arciva-59de8-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "arciva-59de8",
+    storageBucket: "arciva-59de8.firebasestorage.app",
+    messagingSenderId: "223057973680",
+    appId: "1:223057973680:web:85564656ad762b3eca8675"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+
+  let nemDegeri = 0;
+  let sonDurum = ""; // Aynı mesajın sürekli yazılmasını engellemek için
+
+  // Terminale yazı yazdıran fonksiyon
+  function logYaz(mesaj) {
+    const monitor = document.getElementById("serial-monitor");
+    const zaman = new Date().toLocaleTimeString();
+    monitor.innerHTML += `<div class="log-entry">[${zaman}] ${mesaj}</div>`;
+    monitor.scrollTop = monitor.scrollHeight; // Otomatik aşağı kaydır
+  }
+
+  // Firebase'ten nem oku
+  firebase.database().ref("nem").on("value", function(snapshot) {
+    nemDegeri = snapshot.val();
+    document.getElementById("nem").innerHTML = "Guncel Nem: %" + nemDegeri;
+    kontrolEt(); // Nem her değiştiğinde kontrolü çalıştır
+  });
+
+  // Madde seçimi değiştiğinde
+  document.getElementById("madde").addEventListener("change", function () {
+    logYaz("Mod Değiştirildi: " + this.value);
+    kontrolEt();
+  });
+
+  function kontrolEt() {
+    const sonuc = document.getElementById("sonuc");
+    const aralik = document.getElementById("aralik");
+    const m = document.getElementById("madde").value;
+    
+    let alt = 0, ust = 0;
+    if(!m) return;
+
+    // Limit Ayarları (Arduino kodundaki mantıkla aynı)
+    if (m === "Metal") { alt = 0; ust = 20; }
+    else if (m === "Bronz") { alt = 0; ust = 35; }
+    else if (m === "Seramik") { alt = 40; ust = 55; }
+    else if (m === "Cam") { alt = 40; ust = 45; }
+    else if (m === "Ahşap") { alt = 45; ust = 55; }
+    else if (m === "Tas") { alt = 40; ust = 60; }
+
+    aralik.innerHTML = `İdeal Aralığı: %${alt} - %${ust}`;
+
+    // Mantıksal Kontrol ve Loglama
+    if (nemDegeri > ust) {
+      sonuc.innerHTML = m + " için nem yüksek!";
+      if(sonDurum !== "yuksek") {
+        logYaz("🚨 Nem Yüksek! KAPAK ACILIYOR...");
+        sonDurum = "yuksek";
+      }
+    } else if (nemDegeri < alt) {
+      sonuc.innerHTML = m + " için nem düşük!";
+      if(sonDurum !== "dusuk") {
+        logYaz("💨 Nem Düşük! Sis Yapıcı Başlatılıyor...");
+        sonDurum = "dusuk";
+      }
+    } else {
+      sonuc.innerHTML = m + " için nem uygun.";
+      if(sonDurum !== "uygun") {
+        logYaz("✅ Nem İdeal. Sistem Beklemede.");
+        sonDurum = "uygun";
+      }
+    }
+  }
+</script>
+
+</body>
+</html>
